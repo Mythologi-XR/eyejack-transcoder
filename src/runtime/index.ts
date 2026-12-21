@@ -27,8 +27,8 @@ export interface MediaInfo {
 
 /**
  * Probe a media file's full info (codec/resolution/fps/audio/bitrate + the raw
- * ffmpeg log). Works for video / gif / image. Requires a cross-origin-isolated
- * context (loads FFmpeg WASM).
+ * ffmpeg log). Works for video / gif / image. Loads FFmpeg WASM, which needs
+ * WebAssembly + Web Workers (no cross-origin isolation).
  */
 export async function probeMedia(input: FileInput): Promise<MediaInfo> {
   const { path } = await resolveToPath(input);

@@ -31,7 +31,7 @@ let ffmpegLoadPromise = null;
 // Base URL where the FFmpeg core assets (ffmpeg.js / ffmpeg-core.js / ffmpeg-core.wasm)
 // are served. Defaults to '/ffmpeg' (same-origin). Override via setFfmpegBaseURL so any
 // consumer (web app, dev harness, e2e test server) can point at its own asset location.
-// Same-origin serving is required for cross-origin isolation (the worker + wasm).
+// Serve them same-origin so the worker + wasm load without CORS.
 let ffmpegBaseURL = '/ffmpeg';
 
 export function setFfmpegBaseURL(url) {
@@ -74,20 +74,29 @@ export function terminateFfmpeg() {
 }
 
 /**
- * Check if the browser supports SharedArrayBuffer (required for FFmpeg WASM)
+ * What the bundled FFmpeg core actually needs: WebAssembly, plus a Web Worker
+ * to run it off the main thread.
+ *
+ * It does NOT need SharedArrayBuffer or cross-origin isolation (COOP/COEP).
+ * public/ffmpeg/ ships ffmpeg.wasm 0.12's SINGLE-THREADED core, compiled
+ * --disable-pthreads, with no ffmpeg-core.worker.js. Only the multithreaded
+ * core (@ffmpeg/core-mt) needs SharedArrayBuffer. The singleThreadedCore test
+ * fails if such a core is ever dropped in, because that would bring the
+ * isolation requirement back for every consumer.
+ *
+ * Verified 2026-12-21: a 20-frame transparent PNG sequence transcoded to a
+ * colour|alpha H.264 MP4 in Chrome with crossOriginIsolated === false and no
+ * SharedArrayBuffer at all.
  */
-function checkCrossOriginIsolation() {
-  // crossOriginIsolated is the standard way to check
-  if (typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated) {
-    return true;
-  }
-  
-  // Fallback: check if SharedArrayBuffer exists
-  if (typeof SharedArrayBuffer !== 'undefined') {
-    return true;
-  }
-  
-  return false;
+const UNSUPPORTED_REASON =
+  'This browser cannot run the transcoder: it needs WebAssembly and Web Workers.';
+
+function hasWasmRuntime() {
+  return (
+    typeof WebAssembly === 'object' &&
+    typeof WebAssembly.instantiate === 'function' &&
+    typeof Worker === 'function'
+  );
 }
 
 /**
@@ -187,20 +196,9 @@ async function fetchFile(input) {
  * Get or create the FFmpeg instance
  */
 async function getFFmpeg() {
-  // Check if SharedArrayBuffer is available (required for FFmpeg WASM)
-  if (!checkCrossOriginIsolation()) {
-    const errorMsg = `SharedArrayBuffer is not available.
-
-FFmpeg WASM requires Cross-Origin Isolation headers:
-- Cross-Origin-Opener-Policy: same-origin
-- Cross-Origin-Embedder-Policy: credentialless (or require-corp)
-
-Current state: crossOriginIsolated = ${typeof crossOriginIsolated !== 'undefined' ? crossOriginIsolated : 'undefined'}
-
-Please restart the dev server to apply header changes.`;
-    
-    console.error('[FFmpeg]', errorMsg);
-    throw new Error(errorMsg);
+  if (!hasWasmRuntime()) {
+    console.error('[FFmpeg]', UNSUPPORTED_REASON);
+    throw new Error(UNSUPPORTED_REASON);
   }
   
   // Load FFmpeg library from CDN if not already loaded
@@ -224,7 +222,6 @@ Please restart the dev server to apply header changes.`;
       const baseURL = resolveFfmpegBaseURL();
 
       console.log('[FFmpeg] Loading FFmpeg WASM core from local files...');
-      console.log('[FFmpeg] crossOriginIsolated =', typeof crossOriginIsolated !== 'undefined' ? crossOriginIsolated : 'undefined');
       
       await ffmpegInstance.load({
         coreURL: `${baseURL}/ffmpeg-core.js`,
@@ -985,28 +982,14 @@ export async function getImageDimensions(file) {
 /**
  * Check if FFmpeg WASM will work in this browser
  * Returns an object with { supported: boolean, reason?: string }
+ *
+ * Capability-based, never by browser name: Safari used to be refused here
+ * only because it lacked SharedArrayBuffer, which this core does not use.
  */
 export function checkFFmpegSupport() {
-  // Check if SharedArrayBuffer is available
-  if (!checkCrossOriginIsolation()) {
-    // Detect Safari
-    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
-    
-    if (isSafari) {
-      return {
-        supported: false,
-        reason: 'Safari does not support video transcoding.\nPlease use Chrome, Firefox, or Edge.',
-        browser: 'Safari'
-      };
-    }
-    
-    return {
-      supported: false,
-      reason: 'This browser does not support video transcoding.\nPlease use Chrome, Firefox, or Edge.',
-      browser: 'unknown'
-    };
+  if (!hasWasmRuntime()) {
+    return { supported: false, reason: UNSUPPORTED_REASON };
   }
-  
   return { supported: true };
 }
 

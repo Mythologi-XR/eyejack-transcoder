@@ -1,13 +1,11 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'path';
 
-// Cross-origin isolation headers — required for FFmpeg WASM (SharedArrayBuffer).
-// Applied to both the dev server and the preview server so the standalone
-// harness can actually transcode.
-const COOP_COEP = {
-  'Cross-Origin-Opener-Policy': 'same-origin',
-  'Cross-Origin-Embedder-Policy': 'require-corp',
-};
+// No cross-origin isolation headers (COOP/COEP), on purpose. The bundled FFmpeg
+// core is single-threaded and needs no SharedArrayBuffer (see hasWasmRuntime in
+// src/core/VideoProcessor.js), and consumers such as alpha.elysium.ar cannot
+// send these headers. Serving the harness WITHOUT them keeps it identical to
+// production, so anything that starts to need isolation fails here first.
 
 export default defineConfig({
   resolve: {
@@ -20,7 +18,6 @@ export default defineConfig({
   server: {
     port: 3200,
     open: true,
-    headers: COOP_COEP,
     // Allow serving media fixtures from a parent directory (via /@fs/…) when this
     // package is embedded in a larger repo, so the harness + agents can transcode
     // real sample media in dev. Harmless when used standalone.
@@ -28,7 +25,6 @@ export default defineConfig({
   },
   preview: {
     port: 3200,
-    headers: COOP_COEP,
   },
 
   // Build: library mode → dist/index.js (the contract web/ imports).

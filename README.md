@@ -51,14 +51,13 @@ cd eyejack-transcoder && npm install && npm run build
 "dependencies": { "@eyejack/transcoder": "file:../eyejack-transcoder" }
 ```
 
-**2. Serve the FFmpeg assets and isolate the page.** Copy this package's
-[`public/ffmpeg/`](./public/ffmpeg) to your app's `/ffmpeg`, and send these headers
-(FFmpeg WASM needs `SharedArrayBuffer`):
-
-```
-Cross-Origin-Opener-Policy: same-origin
-Cross-Origin-Embedder-Policy: require-corp
-```
+**2. Serve the FFmpeg assets.** Copy this package's
+[`public/ffmpeg/`](./public/ffmpeg) to your app's `/ffmpeg` (same origin). No special
+headers are needed: the bundled core is ffmpeg.wasm's single-threaded build, which
+needs WebAssembly and Web Workers but **not** `SharedArrayBuffer`, so the page does
+not have to be cross-origin isolated (no COOP/COEP). Only a multithreaded core
+(`@ffmpeg/core-mt`) would need isolation, and the `singleThreadedCore` test fails
+if one is dropped in.
 
 **3. Transcode.** Create one `Transcoder` (optionally tuned), then feed it any media —
 type and transparency are auto-detected per input:
