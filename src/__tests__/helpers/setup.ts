@@ -4,9 +4,11 @@
 // instead of trying to load the 32MB core.
 import { vi } from 'vitest';
 
-// Pretend the page is cross-origin isolated (FFmpeg's SharedArrayBuffer gate).
-if (!('crossOriginIsolated' in globalThis)) {
-  Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
+// jsdom has WebAssembly (from Node) but no Worker; provide a stub so the
+// runtime check in getFFmpeg() passes. No cross-origin isolation is stubbed:
+// the core does not need it.
+if (typeof (globalThis as { Worker?: unknown }).Worker !== 'function') {
+  (globalThis as { Worker?: unknown }).Worker = class WorkerStub {};
 }
 
 // Minimal mock FFmpeg: records exec() args, returns canned bytes from readFile().
